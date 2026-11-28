@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0d1b2a" />
+    <title>CarCheck AI - Damage Assessment</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="CarCheck AI home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 44 44"><path d="M10 25.5h24l-3.1-8.1a3.2 3.2 0 0 0-3-2H16.1a3.2 3.2 0 0 0-3 2L10 25.5Z"/><path d="M8 25.5h28v7H8z"/><circle cx="15" cy="32.5" r="3"/><circle cx="29" cy="32.5" r="3"/></svg>
+        </span>
+        <span>CarCheck <strong>AI</strong></span>
+      </a>
+      <nav class="nav-actions" aria-label="Primary navigation">
+        <span class="status"><i></i> Model online</span>
+        <a href="/docs" class="api-link">API Docs <span aria-hidden="true">↗</span></a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero">
+        <div>
+          <p class="eyebrow">AI-POWERED INSPECTION</p>
+          <h1>Know the damage.<br /><span>Before it surprises you.</span></h1>
+        </div>
+        <p class="hero-copy">Upload a clear photo of your vehicle and get an instant, detailed damage assessment powered by computer vision.</p>
+      </section>
+      <section class="workspace" aria-label="Vehicle damage analyzer">
+        <div class="upload-column">
+          <div id="dropZone" class="drop-zone">
+            <input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp" hidden />
+            <div id="emptyState" class="empty-state">
+              <div class="upload-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14.5v3A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5v-3"/></svg>
+              </div>
+              <h2>Drop your car photo here</h2>
+              <p>or <button id="browseButton" type="button">browse files</button></p>
+              <span>JPG, PNG or WEBP · Maximum 10 MB</span>
+            </div>
+            <div id="previewState" class="preview-state" hidden>
+              <img id="previewImage" alt="Selected vehicle preview" />
+              <button id="removeButton" class="remove-button" type="button" aria-label="Remove image">×</button>
+            </div>
+          </div>
+          <button id="analyzeButton" class="analyze-button" type="button" disabled>
+            <span>Analyze damage</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+        <div class="results-column">
+          <div class="results-head">
+            <div><p class="section-label">ASSESSMENT</p><h2>Analysis results</h2></div>
+            <span id="resultStatus" class="result-status">Waiting for image</span>
+          </div>
+          <div id="resultsEmpty" class="results-empty">
+            <div class="scan-graphic" aria-hidden="true">
+              <div class="car-outline">
+                <svg viewBox="0 0 260 150"><path d="M48 105h164l-13-48-25-31H86L61 57l-13 48Z"/><path d="M61 57h138M86 26l15 31h58l15-31M101 57l9-31m49 31-9-31M48 105l-8 15m172-15 8 15"/><circle cx="78" cy="112" r="17"/><circle cx="182" cy="112" r="17"/></svg>
+              </div>
+              <span class="scan-line"></span>
+            </div>
+            <h3>Ready for inspection</h3>
+            <p>Your damage map and breakdown will appear here.</p>
+          </div>
+          <div id="loadingState" class="loading-state" hidden>
+            <div class="loader"><span></span><span></span><span></span></div>
+            <h3>Scanning vehicle</h3>
+            <p>Detecting dents, scratches, cracks and more…</p>
+          </div>
+          <div id="resultState" class="result-state" hidden>
+            <div class="result-summary">
+              <div id="statusIcon" class="summary-icon"></div>
+              <div><span>Damage status</span><strong id="summaryText">No damage detected</strong></div>
+              <div class="summary-total"><strong id="damagedArea">0%</strong><span>damaged area</span></div>
+            </div>
+            <div class="overlay-wrap">
+              <img id="overlayImage" alt="Vehicle with detected damage highlighted" />
+              <div class="legend">
+                <span><i class="dent"></i>Dent</span><span><i class="scratch"></i>Scratch</span><span><i class="crack"></i>Crack</span>
+                <span><i class="glass"></i>Glass</span><span><i class="lamp"></i>Lamp</span><span><i class="tire"></i>Tire</span>
+              </div>
+            </div>
+            <div class="findings-head"><h3>Detected findings</h3><span id="findingCount">0 items</span></div>
+            <div id="findings" class="findings"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <div id="toast" class="toast" role="alert" hidden></div>
+    <script src="/static/app.js"></script>
+  </body>
+</html>

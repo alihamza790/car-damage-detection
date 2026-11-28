@@ -1,0 +1,14 @@
+{
+  "classes": [
+    "dent",
+    "scratch",
+    "crack",
+    "glass shatter",
+    "lamp broken",
+    "tire flat"
+  ],
+  "img_size": 512,
+  "encoder": "resnet34",
+  "test_miou": 0.4592970854211251,
+  "test_map": 0.2643195262837977
+}
