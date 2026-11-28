@@ -1,193 +1,317 @@
-# 🚗 CarCheck AI
+# CarCheck AI
 
-<div align="center">
+**Vehicle damage detection through semantic segmentation**
 
-**AI-powered vehicle damage detection and visual assessment**
+CarCheck AI is an end-to-end computer vision application that analyzes vehicle photographs and identifies six categories of visible damage: dents, scratches, cracks, shattered glass, broken lamps, and flat tires. The project combines a U-Net segmentation model, ONNX Runtime inference, OpenCV image processing, FastAPI services, and a responsive browser interface.
 
-[![Python](https://img.shields.io/badge/Python-3.14+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-Inference-005CED?logo=onnx&logoColor=white)](https://onnxruntime.ai/)
-[![OpenCV](https://img.shields.io/badge/OpenCV-Computer_Vision-5C3EE8?logo=opencv&logoColor=white)](https://opencv.org/)
-[![License](https://img.shields.io/badge/License-TBD-lightgrey)](#-license)
+## Table of Contents
 
-Upload a vehicle image and receive a pixel-level damage map, detected damage regions, bounding boxes, confidence scores, and damaged-area estimates through a modern web interface or REST API.
+- [Overview](#overview)
+- [Key Capabilities](#key-capabilities)
+- [System Architecture](#system-architecture)
+- [Inference Pipeline](#inference-pipeline)
+- [Model Information](#model-information)
+- [Technology Stack](#technology-stack)
+- [Repository Structure](#repository-structure)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Running the Application](#running-the-application)
+- [Web Interface](#web-interface)
+- [REST API](#rest-api)
+- [Response Reference](#response-reference)
+- [Configuration](#configuration)
+- [Performance and Processing Limits](#performance-and-processing-limits)
+- [Security and Deployment Considerations](#security-and-deployment-considerations)
+- [Testing and Validation](#testing-and-validation)
+- [Known Limitations](#known-limitations)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [License](#license)
 
-</div>
+## Overview
 
----
+CarCheck AI accepts a vehicle image through a browser or HTTP request, performs semantic segmentation at a fixed model resolution, restores the resulting mask to the original image dimensions, and separates each detected damage class into connected regions.
 
-## ✨ Features
+For every significant region, the system provides:
 
-- 🖼️ **Web-based image upload** — drag-and-drop or file browsing
-- 🔍 **Six damage categories** — dent, scratch, crack, glass shatter, lamp broken, and tire flat
-- 🎨 **Visual overlay** — detected regions displayed in a color-coded PNG
-- 📦 **Connected component detection** — noise reduction and structured finding results
-- 📊 **Area analysis** — total damaged area and percentage for each damage type
-- 🎯 **Model confidence** — average class probability reported for each detected region
-- ⚡ **ONNX acceleration** — automatically selects CUDA when available, otherwise CPU
-- 🧩 **REST and web interfaces** — use the app directly or integrate it with `/predict`
-- 🩺 **Health endpoint** — verify server and inference-provider status
+- Damage category
+- Average confidence score
+- Pixel area percentage
+- Bounding-box coordinates
+- An image-wide damaged-area percentage
+- A color-coded overlay or raw class-index mask
 
----
+The application is intended for technical evaluation, research, prototyping, and integration demonstrations. It is not a certified vehicle inspection or insurance assessment system.
 
-## 🏗️ Architecture
+## Key Capabilities
+
+- Browser-based image upload using drag-and-drop or file selection
+- JPEG, PNG, and WEBP input support
+- Semantic segmentation for six damage categories
+- Automatic CUDA-to-CPU provider selection
+- JSON findings with region-level confidence
+- Total damaged-area and per-category area calculations
+- Overlay generation with a semi-transparent damage mask
+- Raw grayscale masks containing pixel-level class indices
+- Automatic filtering of small, likely noisy regions
+- Interactive OpenAPI documentation through Swagger UI
+- Health monitoring endpoint
+
+## System Architecture
 
 ```mermaid
 flowchart LR
-    U[User / Client] -->|JPEG, PNG, or WEBP| W[Browser UI]
-    W -->|multipart POST /predict| A[FastAPI Application]
-    C[REST Client] -->|POST /predict| A
+    C[Web Browser / REST Client] -->|Upload image| API[FastAPI Application]
+    API --> Decode[Image Decoding and Validation]
+    Decode --> Resize[Resize and RGB Conversion]
+    Resize --> Normalize[Normalize and Convert to NCHW]
+    Normalize --> Runtime[ONNX Runtime]
 
-    A --> D[Image Decode]
-    D --> R[Resize / Normalization]
-    R --> O[ONNX Runtime]
-
-    subgraph M[Deep Learning Model]
-        O --> N[U-Net]
-        N --> E[ResNet34 Encoder]
-        E --> P[Class Probability Maps]
+    subgraph Inference[Semantic Segmentation]
+        Runtime --> UNet[U-Net]
+        UNet --> Encoder[ResNet34 Encoder]
+        Encoder --> Probability[Class Probability Tensor]
     end
 
-    P --> S[Resize to Original Resolution]
-    S --> X[Argmax Class Mask]
-    X --> CC[Connected Components]
-    CC --> F[Filter Small Regions]
-    F --> J[JSON Findings]
-    F --> V[Overlay / Mask PNG]
+    Probability --> Restore[Restore to Original Resolution]
+    Restore --> Mask[Argmax Class-Index Mask]
+    Mask --> Components[Connected-Component Analysis]
+    Components --> Filter[Minimum-Area Filtering]
+    Filter --> Findings[Structured Findings]
+    Filter --> Overlay[Overlay or Raw Mask]
 
-    J --> A
-    V --> A
-    A --> W
-    A --> C
+    Findings --> API
+    Overlay --> API
+    API --> Response[JSON or PNG Response]
+    Response --> C
 ```
 
-### Processing pipeline
+### Architectural components
 
-1. **Decode:** OpenCV reads the uploaded image and converts BGR to RGB.
-2. **Downscale:** Images larger than `1024 × 1024` are proportionally resized for faster processing.
-3. **Preprocess:** The image is resized to `512 × 512`, normalized to `[0, 1]`, and converted to NCHW format.
-4. **Infer:** ONNX Runtime runs the U-Net segmentation model.
-5. **Post-process:** Probabilities are restored to the original image resolution and converted into a class-index mask.
-6. **Analyze:** Small connected regions are removed and remaining regions become findings.
-7. **Respond:** FastAPI returns JSON, an overlay PNG, or a raw mask PNG.
+| Component | Responsibility |
+|---|---|
+| Browser interface | Image selection, preview, request submission, and results presentation |
+| FastAPI | HTTP routing, multipart file handling, API documentation, and response generation |
+| OpenCV | Image decoding, resizing, conversion, mask encoding, and connected-component analysis |
+| NumPy | Tensor manipulation and numerical processing |
+| ONNX Runtime | Portable execution of the trained segmentation model |
+| U-Net | Pixel-level class prediction |
+| ResNet34 encoder | Feature extraction through transfer learning |
 
----
+## Inference Pipeline
 
-## 🧠 Model
+1. The uploaded byte stream is decoded as an OpenCV image.
+2. Images are converted from BGR to RGB.
+3. If the longest side exceeds 1024 pixels, the image is proportionally downscaled.
+4. The image is resized to `512 × 512` for model inference.
+5. Pixel values are normalized from the `[0, 255]` range to `[0, 1]`.
+6. Channel order is converted to NCHW format:
+
+```text
+HWC to BCHW
+(height, width, channels) -> (batch, channels, height, width)
+```
+
+7. ONNX Runtime executes the U-Net model.
+8. The probability tensor has one map per damage class.
+9. The argmax operation produces a class-index mask.
+10. The mask is resized to the original processed image dimensions.
+11. OpenCV identifies connected regions for each damage class.
+12. Regions below the configured area threshold are discarded.
+13. The remaining regions are converted into JSON findings and optional PNG outputs.
+
+### Per-region metrics
+
+For each detected component:
+
+- **Type:** Predicted damage class
+- **Confidence:** Mean probability for the predicted class across component pixels
+- **Area percentage:** Component pixel count divided by total image pixels
+- **Bounding box:** Top-left coordinates and component width and height
+
+The total damaged area is calculated as the percentage of pixels assigned to any non-background class.
+
+## Model Information
 
 | Property | Value |
 |---|---|
-| Architecture | U-Net |
+| Segmentation architecture | U-Net |
 | Encoder | ResNet34 |
-| Training approach | Transfer learning |
+| Training strategy | Transfer learning |
 | Training dataset | CarDD |
-| Input size | `512 × 512` |
-| Maximum processing side | `1024` pixels |
-| Test mean IoU | `0.4593` |
-| Test mean average precision | `0.2643` |
+| ONNX input shape | `(1, 3, 512, 512)` |
+| ONNX output shape | `(1, 7, 512, 512)` |
+| Maximum processing dimension | 1024 pixels |
+| Test mean intersection-over-union | 0.459297 |
+| Test mean average precision | 0.264320 |
+
+The seven output channels represent background plus six damage classes.
 
 ### Damage classes
 
-| Class ID | Class name | Overlay color |
+| Index | Class | Application label |
 |---:|---|---|
-| 1 | Dent | ![#e6194b](https://img.shields.io/badge/-Red-e6194b) |
-| 2 | Scratch | ![#3cb44b](https://img.shields.io/badge/-Green-3cb44b) |
-| 3 | Crack | ![#ffe119](https://img.shields.io/badge/-Yellow-ffe119) |
-| 4 | Glass shatter | ![#0082c8](https://img.shields.io/badge/-Blue-0082c8) |
-| 5 | Lamp broken | ![#f58231](https://img.shields.io/badge/-Orange-f58231) |
-| 6 | Tire flat | ![#911eb4](https://img.shields.io/badge/-Purple-911eb4) |
+| 0 | Background | Not damage |
+| 1 | Dent | Red |
+| 2 | Scratch | Green |
+| 3 | Crack | Yellow |
+| 4 | Glass shatter | Blue |
+| 5 | Lamp broken | Orange |
+| 6 | Tire flat | Purple |
 
-> ⚠️ This model is an experimental decision-support tool. Predictions are not a substitute for inspection by a qualified mechanic or damage assessor.
+Model behavior can vary significantly based on image quality, camera angle, lighting, occlusion, vehicle type, and the distance between the camera and the damage.
 
----
+## Technology Stack
 
-## 📁 Project structure
+| Layer | Technology |
+|---|---|
+| Programming language | Python |
+| Web framework | FastAPI |
+| ASGI server | Uvicorn |
+| Machine learning runtime | ONNX Runtime |
+| Deep learning model | U-Net with ResNet34 encoder |
+| Image processing | OpenCV |
+| Numerical operations | NumPy |
+| Frontend | HTML, CSS, JavaScript |
+| API documentation | OpenAPI with Swagger UI and ReDoc |
+| Environment management | Python virtual environment or uv |
+
+## Repository Structure
 
 ```text
 Ai-Project/
-├── app.py                       # FastAPI application and inference pipeline
-├── config.json                  # Classes, input size, encoder, and metrics
+├── app.py                       # FastAPI application and inference implementation
+├── config.json                  # Class names, model input size, and model metrics
 ├── pyproject.toml               # Python project metadata
 ├── car_damage_unet.onnx         # ONNX segmentation model
 ├── car_damage_unet_weights.pth  # PyTorch model weights
-├── README.md                    # Project documentation
+├── README.md                    # Technical documentation
 ├── static/
-│   ├── index.html               # Web interface
-│   ├── app.js                   # Upload and result rendering
-│   ├── styles.css               # Application styling
-│   └── commnad.md               # Existing local run command
+│   ├── index.html               # Browser interface
+│   ├── app.js                   # Client-side upload and result handling
+│   ├── styles.css               # Interface styling
+│   └── commnad.md               # Local server command
 └── src/
     └── ai_project/
         └── __init__.py          # Package entry point
 ```
 
----
+Model and runtime files should be excluded from source-control changes unless the repository is intentionally managing binary model artifacts.
 
-## 🚀 Getting started
+## Requirements
 
-### Prerequisites
+- Windows, Linux, or macOS
+- Python 3.14 or newer
+- `car_damage_unet.onnx` in the project root
+- At least 2 GB of available memory recommended
+- Optional NVIDIA GPU and compatible ONNX Runtime package
 
-- **Python 3.14 or newer**
-- **PowerShell** or another command-line terminal
-- A local copy of `car_damage_unet.onnx`
-- GPU support is optional; CPU inference is fully supported
+## Installation
 
 ### 1. Clone the repository
 
 ```powershell
-git clone <your-repository-url>
+git clone <repository-url>
 cd Ai-Project
 ```
 
-### 2. Create and activate a virtual environment
+### 2. Create a virtual environment
 
 ```powershell
 python -m venv .venv
+```
+
+### 3. Activate the environment on Windows
+
+```powershell
 .\.venv\Scripts\Activate.ps1
 ```
 
-If PowerShell blocks the activation script:
+If script execution is disabled for the current PowerShell session:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .\.venv\Scripts\Activate.ps1
 ```
 
-### 3. Install runtime dependencies
+### 4. Install dependencies
 
 ```powershell
 python -m pip install --upgrade pip
-python -m pip install fastapi uvicorn[standard] python-multipart opencv-python-headless numpy onnxruntime
+python -m pip install fastapi uvicorn[standard] python-multipart
+python -m pip install numpy opencv-python-headless onnxruntime
 ```
 
-For NVIDIA GPU acceleration, install the ONNX Runtime build appropriate for your GPU stack instead of the standard CPU package:
+For GPU inference, install a compatible GPU build of ONNX Runtime:
 
 ```powershell
+python -m pip uninstall onnxruntime
 python -m pip install onnxruntime-gpu
 ```
 
-### 4. Start the server
+GPU package selection must match the installed NVIDIA driver, CUDA runtime, and operating system.
+
+### 5. Verify model assets
+
+Confirm that the following file exists:
+
+```text
+car_damage_unet.onnx
+```
+
+## Running the Application
+
+Start the development server:
 
 ```powershell
 python -m uvicorn app:app --reload
 ```
 
-Open:
+By default, Uvicorn exposes the application at:
 
-- **Web app:** http://127.0.0.1:8000
-- **Swagger documentation:** http://127.0.0.1:8000/docs
-- **ReDoc:** http://127.0.0.1:8000/redoc
-- **Health:** http://127.0.0.1:8000/health
+- Web interface: `http://127.0.0.1:8000`
+- Swagger UI: `http://127.0.0.1:8000/docs`
+- ReDoc: `http://127.0.0.1:8000/redoc`
+- Health endpoint: `http://127.0.0.1:8000/health`
 
-The reload server defaults to `127.0.0.1:8000`.
+To listen on all interfaces:
 
----
+```powershell
+python -m uvicorn app:app --host 0.0.0.0 --port 8000
+```
 
-## 🌐 API reference
+Use `--host 0.0.0.0` only in environments where network exposure is intended and has been secured.
 
-### `GET /health`
+## Web Interface
 
-Checks whether the API and model session are available.
+The browser interface provides:
+
+1. Drag-and-drop or file-browser image selection
+2. A preview of the selected photograph
+3. Damage-analysis submission
+4. A loading state during inference
+5. Summary status and damaged-area percentage
+6. The original image with the predicted mask overlaid
+7. Individual findings with area and confidence values
+
+Browser-side upload restrictions:
+
+| Restriction | Value |
+|---|---|
+| Supported formats | JPEG, PNG, WEBP |
+| Maximum file size | 10 MB |
+
+Server-side validation should also be enforced for production deployments because browser restrictions can be bypassed.
+
+## REST API
+
+### Health check
+
+```http
+GET /health
+```
+
+Example response:
 
 ```json
 {
@@ -196,29 +320,97 @@ Checks whether the API and model session are available.
 }
 ```
 
-### `GET /`
+The provider field is the first execution provider available from the configured CUDA and CPU provider list.
 
-Serves the CarCheck AI web interface.
+### Web interface
 
-### `POST /predict`
+```http
+GET /
+```
 
-Analyzes an uploaded image and returns structured findings.
+Returns the application HTML document.
 
-**Content-Type:** `multipart/form-data`
+### Structured prediction
 
-| Field | Type | Required | Description |
+```http
+POST /predict
+Content-Type: multipart/form-data
+```
+
+Parameters:
+
+| Name | Type | Required | Description |
 |---|---|---:|---|
-| `file` | file | Yes | JPEG, PNG, or WEBP image |
-| `return_mask` | boolean | No | Include a base64 PNG overlay |
+| `file` | File | Yes | Vehicle image |
+| `return_mask` | Boolean | No | Adds a base64-encoded overlay PNG |
 
-Example:
+PowerShell example:
 
 ```powershell
 curl.exe -X POST "http://127.0.0.1:8000/predict?return_mask=true" `
-  -F "file=@C:\path\to\car.jpg"
+  -F "file=@C:\images\vehicle.jpg"
 ```
 
-Example response:
+Python example:
+
+```python
+import requests
+
+with open("vehicle.jpg", "rb") as image:
+    response = requests.post(
+        "http://127.0.0.1:8000/predict",
+        params={"return_mask": True},
+        files={"file": image},
+        timeout=60,
+    )
+
+response.raise_for_status()
+print(response.json())
+```
+
+### Overlay prediction
+
+```http
+POST /predict/overlay
+Content-Type: multipart/form-data
+```
+
+Returns a semi-transparent damage overlay as `image/png`.
+
+```powershell
+curl.exe -X POST "http://127.0.0.1:8000/predict/overlay" `
+  -F "file=@C:\images\vehicle.jpg" `
+  --output damage-overlay.png
+```
+
+### Raw mask prediction
+
+```http
+POST /predict/mask
+Content-Type: multipart/form-data
+```
+
+Returns a one-channel PNG where each pixel contains a class index.
+
+| Pixel value | Meaning |
+|---:|---|
+| 0 | Background |
+| 1 | Dent |
+| 2 | Scratch |
+| 3 | Crack |
+| 4 | Glass shatter |
+| 5 | Lamp broken |
+| 6 | Tire flat |
+
+```powershell
+curl.exe -X POST "http://127.0.0.1:8000/predict/mask" `
+  -F "file=@C:\images\vehicle.jpg" `
+  --output damage-mask.png
+```
+
+## Response Reference
+
+Example `/predict` response:
 
 ```json
 {
@@ -230,14 +422,14 @@ Example response:
   "num_damages": 2,
   "total_damaged_area_percent": 4.261,
   "area_percent_by_type": {
-    "scratch": 2.81,
+    "scratch": 2.810,
     "dent": 1.451
   },
   "damages": [
     {
       "type": "scratch",
       "confidence": 0.8321,
-      "area_percent": 2.81,
+      "area_percent": 2.810,
       "bbox": {
         "x": 251,
         "y": 188,
@@ -250,39 +442,26 @@ Example response:
 }
 ```
 
-### `POST /predict/overlay`
+### Field definitions
 
-Returns the original image with a semi-transparent damage overlay as `image/png`.
+| Field | Type | Description |
+|---|---|---|
+| `image.width` | Integer | Processed image width |
+| `image.height` | Integer | Processed image height |
+| `damage_detected` | Boolean | Whether at least one qualifying region was found |
+| `num_damages` | Integer | Number of qualifying connected regions |
+| `total_damaged_area_percent` | Number | Percentage of image covered by all damage classes |
+| `area_percent_by_type` | Object | Combined area percentage for each detected class |
+| `damages` | Array | Individual detected regions |
+| `damages[].type` | String | Predicted damage category |
+| `damages[].confidence` | Number | Mean class probability for the region |
+| `damages[].area_percent` | Number | Region area as a percentage of the image |
+| `damages[].bbox` | Object | Region bounding box in pixels |
+| `overlay_png_base64` | String | Base64 PNG, present only when requested |
 
-```powershell
-curl.exe -X POST "http://127.0.0.1:8000/predict/overlay" `
-  -F "file=@C:\path\to\car.jpg" `
-  --output damage-overlay.png
-```
+## Configuration
 
-### `POST /predict/mask`
-
-Returns a grayscale, class-index PNG mask:
-
-- `0` — background
-- `1` — dent
-- `2` — scratch
-- `3` — crack
-- `4` — glass shatter
-- `5` — lamp broken
-- `6` — tire flat
-
-```powershell
-curl.exe -X POST "http://127.0.0.1:8000/predict/mask" `
-  -F "file=@C:\path\to\car.jpg" `
-  --output damage-mask.png
-```
-
----
-
-## 🔧 Configuration
-
-Runtime settings are read from `config.json`.
+Runtime class and model metadata are defined in `config.json`:
 
 ```json
 {
@@ -301,52 +480,119 @@ Runtime settings are read from `config.json`.
 }
 ```
 
-Core inference constants are defined in `app.py`:
+Core constants in `app.py`:
 
 | Constant | Default | Purpose |
 |---|---:|---|
-| `MAX_SIDE` | `1024` | Maximum image processing dimension |
-| `MIN_AREA_FRAC` | `0.0005` | Minimum region area (`0.05%` of pixels) |
-| `S` | `512` | Segmentation model input size |
+| `MAX_SIDE` | 1024 | Maximum processed image side |
+| `MIN_AREA_FRAC` | 0.0005 | Region threshold of 0.05 percent |
+| `S` | 512 | Model input dimension |
 
----
+Changes to class names or class count must remain synchronized with the model output, configuration file, frontend legend, and application documentation.
 
-## 🖥️ Web usage
+## Performance and Processing Limits
 
-1. Open `http://127.0.0.1:8000`.
-2. Upload a clear, well-lit vehicle image.
-3. Select **Analyze damage**.
-4. Review the damaged-area percentage and overlay.
-5. Inspect individual findings, confidence values, and affected image areas.
+- The application downsizes images whose longest side exceeds 1024 pixels.
+- Regions smaller than 30 pixels are discarded.
+- Regions smaller than 0.05 percent of the total image area are discarded.
+- The same image is resized to `512 × 512` for inference regardless of its original aspect ratio.
+- ONNX Runtime attempts CUDA execution first when available.
+- CPU execution is used as the fallback.
+- Inference is CPU-bound unless a compatible GPU provider is installed.
+- The current implementation loads the ONNX model once at process startup.
 
-Supported browser uploads are JPG, PNG, and WEBP with a maximum size of `10 MB`.
+For high-throughput deployments, consider:
 
----
+- Request queuing
+- Multiple worker processes
+- A GPU-optimized ONNX Runtime build
+- Async task execution
+- Result caching
+- Object storage for uploaded media
+- Independent inference and web tiers
+- Container resource and timeout limits
 
-## 🧪 Operational notes
+## Security and Deployment Considerations
 
-- 🔐 `/predict` accepts any uploaded image; no authentication is enabled by default.
-- 📈 The server reports the first available provider from CUDA and CPU providers.
-- 🧹 Regions smaller than `30` pixels or `0.05%` of the image area are discarded.
-- 🖼️ Large images are resized before inference to reduce memory use and latency.
-- 💾 Use the `/predict/mask` endpoint when downstream software needs per-pixel class indices.
-- 🧱 For production deployment, add authentication, upload limits, request logging, CORS policy, TLS, and a reverse proxy.
-- 📦 Keep model artifacts and application dependencies pinned for reproducible deployment.
+The default configuration is suitable for local development, not public production use. A production deployment should include:
 
----
+- Authentication and authorization
+- Strict file-size and MIME-type validation
+- Image decoding limits
+- Request rate limiting
+- CORS restrictions
+- HTTPS or TLS termination
+- Trusted reverse proxy configuration
+- Temporary file cleanup
+- Request and inference logging
+- Secrets management
+- Dependency vulnerability scanning
+- Container health checks
+- Resource limits
+- Virus and malware scanning if uploads are untrusted
+- Data retention and privacy controls
 
-## 📄 License
+The application does not currently authenticate users, persist uploads, or store inference history.
 
-No license is currently specified in this repository. A project license should be added before redistribution or commercial use.
+## Testing and Validation
 
----
+Before deployment, validate:
 
-## 🤝 Contributing
+1. Startup without missing model or configuration files
+2. `/health` availability and provider reporting
+3. Valid JPEG, PNG, and WEBP uploads
+4. Invalid or corrupt file handling
+5. Images larger and smaller than the 1024-pixel limit
+6. CPU and GPU inference paths
+7. Overlay output encoding
+8. Raw mask encoding
+9. Region filtering behavior
+10. API response consistency
 
-Contributions are welcome. Before submitting:
+Recommended automated test coverage includes unit tests for decoding, preprocessing, region extraction, and response construction, plus integration tests for every HTTP endpoint.
 
-1. Test changes locally with representative vehicle images.
-2. Preserve the existing API response shape when possible.
-3. Document API or configuration changes.
-4. Do not commit virtual environments or private model data.
+## Known Limitations
 
+- The reported metrics describe the training/evaluation result and do not guarantee real-world accuracy.
+- Bounding boxes represent connected damage regions, not manually inspected or legally certified findings.
+- Small or visually subtle damage may be excluded by minimum-area filtering.
+- Confidence values are model probabilities, not calibrated estimates of assessment correctness.
+- Severe glare, reflections, poor lighting, motion blur, and extreme viewpoints can reduce accuracy.
+- Images containing multiple vehicles or complex scenes may produce false-positive regions.
+- The API does not verify whether an uploaded image contains a vehicle.
+- The application has no authentication or persistent audit trail.
+- The package metadata does not currently list runtime dependencies in `pyproject.toml`.
+
+## Roadmap
+
+Potential improvements include:
+
+- Add explicit dependency declarations and lock files
+- Add automated unit and integration tests
+- Calibrate confidence scores
+- Add batch inference
+- Add request authentication
+- Add Docker and Compose support
+- Add CI/CD pipelines
+- Add model-version reporting
+- Add severity estimation
+- Add repair-cost estimation only after calibration and validation
+- Add monitoring, tracing, and metrics
+- Add support for deployment on object storage or a GPU inference service
+
+## Contributing
+
+Contributions should preserve API compatibility and include relevant test coverage.
+
+Before submitting a change:
+
+1. Run the application locally with representative images.
+2. Test the complete upload and inference workflow.
+3. Verify `/health`, `/predict`, `/predict/overlay`, and `/predict/mask`.
+4. Document configuration or response-schema changes.
+5. Avoid committing virtual environments, credentials, private datasets, or generated outputs.
+6. Do not include large model artifacts unless binary distribution is intentional.
+
+## License
+
+No license is currently specified in this repository. A license must be added before the project can be considered available for unrestricted reuse or commercial distribution.
